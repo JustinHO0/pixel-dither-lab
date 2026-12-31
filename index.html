@@ -229,6 +229,18 @@
   }
   .dots { display: flex; gap: 3px; }
   .dots i { width: 12px; height: 12px; display: block; border: 2px solid #7d7b62; }
+  .preset.import {
+    justify-content: center; gap: 6px;
+    background: #3a3b2e; color: var(--ink-dim);
+    box-shadow: inset 3px 3px 0 #4d4e3d, inset -3px -3px 0 #202118;
+  }
+  .preset.import:hover { background: #464738; color: var(--ink); }
+  .preset .imp-tag {
+    font-family: var(--f); font-size: 12px; letter-spacing: .08em;
+    color: var(--green-phos); background: var(--green);
+    border: 2px solid var(--line); box-shadow: inset 2px 2px 0 var(--green-dk);
+    padding: 1px 4px; margin-right: 4px;
+  }
 
   .custom-palette { display: flex; align-items: center; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
   .custom-palette .pal-label {
@@ -321,6 +333,8 @@
       <div class="group">
         <div class="group-title">色板预设</div>
         <div class="presets" id="presets"></div>
+        <button type="button" class="preset import" id="importBtn">导入色板预设</button>
+        <input type="file" id="presetFile" accept=".json,.txt,.hex,.gpl,.pal,application/json,text/plain" hidden>
         <div class="custom-palette" id="paletteInputs">
           <span class="pal-label">自定义 7 色</span>
         </div>
@@ -540,7 +554,15 @@
     { key: 'eyeball', name: '机械巨眼 · 灰绿', palette: ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'] },
     { key: 'bone',    name: '骨殿 · 锈褐',   palette: ['#0d1113', '#232e2c', '#44534d', '#8b978b', '#d8d4c2', '#6e4a2c', '#a87243'] },
     { key: 'gold',    name: '黄金无限城',   palette: ['#0a0806', '#221910', '#453019', '#7a5a2c', '#b0863f', '#d9b968', '#f2e6bd'] },
-    { key: 'harbor',  name: '幽灵港 · 墨蓝', palette: ['#070b12', '#131e30', '#2c3d54', '#5f7388', '#a9b4bb', '#ddd9c9', '#6e4a30'] }
+    { key: 'harbor',  name: '幽灵港 · 墨蓝', palette: ['#070b12', '#131e30', '#2c3d54', '#5f7388', '#a9b4bb', '#ddd9c9', '#6e4a30'] },
+    { key: 'eclipse', name: '日蚀神像 · 骨金', palette: ['#0a0a0b', '#242422', '#4b4a46', '#87847c', '#c9c5b6', '#f4efe0', '#c2913f'] },
+    { key: 'waste',   name: '蚀日荒原 · 冷灰', palette: ['#0a0c0f', '#28323a', '#5c6c78', '#aab4b8', '#e7e3d6', '#8c372a', '#4f2019'] },
+    { key: 'lava',    name: '熔炉 · 熔岩',   palette: ['#0d0705', '#2a120a', '#5a2210', '#9c3c16', '#d4682a', '#f2a24e', '#f7e2b0'] },
+    { key: 'polar',   name: '极地 · 冰蓝',   palette: ['#06101a', '#12293d', '#2a5373', '#5f93b3', '#a9d1e0', '#e3f3fa', '#7c6fd0'] },
+    { key: 'dusk',    name: '暮色 · 紫霞',   palette: ['#0d0814', '#241537', '#4a2d62', '#805386', '#b98bb5', '#f0cad9', '#f2b36b'] },
+    { key: 'moss',    name: '菌林 · 荧光',   palette: ['#04100c', '#0e2a22', '#1f5244', '#3f8a6a', '#8ad6a0', '#e6f4c8', '#d3e84a'] },
+    { key: 'bronze',  name: '铁锈 · 青铜',   palette: ['#0b0b09', '#22241d', '#4a4c33', '#7f7d4d', '#b8b06a', '#e4dca6', '#4fa39a'] },
+    { key: 'altar',   name: '血色 · 祭坛',   palette: ['#100506', '#2e0a0c', '#5a1418', '#8f2424', '#c94a3a', '#f0b090', '#e8d8c0'] }
   ];
 
   var state = {
@@ -598,49 +620,201 @@
   }
 
   /* ---------- 色板控件 ---------- */
-  var paletteInputs = [];
-  (function buildPaletteInputs() {
-    var box = $('#paletteInputs');
-    for (var i = 0; i < 7; i++) {
-      (function (idx) {
-        var inp = document.createElement('input');
-        inp.type = 'color';
-        inp.setAttribute('aria-label', '色板颜色 ' + (idx + 1));
-        inp.addEventListener('input', function () {
-          state.palette[idx] = inp.value;
-          state.preset = null;
-          renderPresets();
-          draw();
-        });
-        box.appendChild(inp);
-        paletteInputs.push(inp);
-      })(i);
+  var IMPORT_STORE = 'pixelDitherImportedPresets';
+  var importedPresets = [];
+  try {
+    var stored = JSON.parse(localStorage.getItem(IMPORT_STORE) || '[]');
+    if (Array.isArray(stored)) importedPresets = stored.filter(function (p) {
+      return p && typeof p.name === 'string' && Array.isArray(p.palette) && p.palette.length >= 2;
+    });
+  } catch (e) { importedPresets = []; }
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function rgbToHex(r, g, b) {
+    function h(v) { v = Math.max(0, Math.min(255, Math.round(+v))); return (v < 16 ? '0' : '') + v.toString(16); }
+    return '#' + h(r) + h(g) + h(b);
+  }
+
+  function normHex(s) {
+    s = String(s).trim();
+    var m = s.match(/^#?([0-9a-fA-F]{6})$/);
+    if (m) return '#' + m[1].toLowerCase();
+    m = s.match(/^#?([0-9a-fA-F]{3})$/);
+    if (m) return '#' + m[1][0] + m[1][0] + m[1][1] + m[1][1] + m[1][2] + m[1][2].toLowerCase();
+    return null;
+  }
+
+  function extractColors(text) {
+    var out = [];
+    var m, reRgb = /rgba?\(\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})/g;
+    while ((m = reRgb.exec(text))) out.push(rgbToHex(m[1], m[2], m[3]));
+    if (!out.length) {
+      var reHex = /#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g;
+      while ((m = reHex.exec(text))) out.push(normHex('#' + m[1]));
     }
-  })();
+    if (!out.length) {
+      var reBare = /\b([0-9a-fA-F]{6})\b/g;
+      while ((m = reBare.exec(text))) out.push(normHex(m[1]));
+    }
+    return out.filter(Boolean);
+  }
+
+  function cleanPalette(arr) {
+    var res = (arr || []).map(function (c) { return normHex(c); }).filter(Boolean);
+    if (res.length > 8) res = res.slice(0, 8);
+    return res.length >= 2 ? res : null;
+  }
+
+  /* 解析导入文件：JSON（单色板 / 色板数组 / {presets:[...]}）、GIMP .gpl、JASC .pal、或纯文本十六进制色值 */
+  function parsePresetFile(text, fileName) {
+    var baseName = String(fileName || '导入预设').replace(/\.[^.]+$/, '').slice(0, 14) || '导入预设';
+    var raw = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!raw) return [];
+    var list = [];
+
+    // 1) JSON
+    var j = null;
+    try { j = JSON.parse(raw); } catch (e) { j = null; }
+    if (j != null) {
+      function pickColors(o) {
+        if (Array.isArray(o)) return o;
+        if (o && typeof o === 'object') return o.palette || o.colors || o.colours || o.hex || o.hexes || null;
+        return null;
+      }
+      function pushObj(o, fallbackName) {
+        var cols = cleanPalette(pickColors(o));
+        if (cols) list.push({ name: (o && typeof o.name === 'string' && o.name.trim()) ? o.name.trim().slice(0, 14) : fallbackName, palette: cols });
+      }
+      if (Array.isArray(j)) {
+        if (j.length && typeof j[0] === 'string') pushObj({ name: baseName, palette: j }, baseName);
+        else j.forEach(function (o, i) { pushObj(o, baseName + (j.length > 1 ? ' ' + (i + 1) : '')); });
+      } else if (j && typeof j === 'object') {
+        if (Array.isArray(j.presets)) j.presets.forEach(function (o, i) { pushObj(o, baseName + (j.presets.length > 1 ? ' ' + (i + 1) : '')); });
+        else pushObj(j, baseName);
+      }
+      if (list.length) return list;
+    }
+
+    // 2) GIMP .gpl
+    if (/^GIMP Palette/m.test(raw)) {
+      var gname = (raw.match(/^Name:\s*(.+)$/m) || [])[1];
+      var gcols = [];
+      raw.split(/\r?\n/).forEach(function (line) {
+        var m = line.match(/^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/);
+        if (m) gcols.push(rgbToHex(m[1], m[2], m[3]));
+      });
+      var gp = cleanPalette(gcols);
+      if (gp) return [{ name: (gname || baseName).trim().slice(0, 14), palette: gp }];
+    }
+
+    // 3) JASC .pal
+    if (/^JASC-PAL/i.test(raw)) {
+      var pcols = [];
+      raw.split(/\r?\n/).slice(3).forEach(function (line) {
+        var m = line.match(/^\s*(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})/);
+        if (m) pcols.push(rgbToHex(m[1], m[2], m[3]));
+      });
+      var pp = cleanPalette(pcols);
+      if (pp) return [{ name: baseName, palette: pp }];
+    }
+
+    // 4) 纯文本 / .hex / .txt：直接抓取色值
+    var txtCols = cleanPalette(extractColors(raw));
+    return txtCols ? [{ name: baseName, palette: txtCols }] : [];
+  }
+
+  function saveImported() {
+    try { localStorage.setItem(IMPORT_STORE, JSON.stringify(importedPresets)); } catch (e) {}
+  }
+
+  var paletteInputs = [];
+  function buildPaletteInputs() {
+    var box = $('#paletteInputs');
+    while (box.children.length > 1) box.removeChild(box.lastChild);
+    paletteInputs = [];
+    var label = box.querySelector('.pal-label');
+    if (label) label.textContent = '自定义 ' + state.palette.length + ' 色';
+    state.palette.forEach(function (c, idx) {
+      var inp = document.createElement('input');
+      inp.type = 'color';
+      inp.value = c;
+      inp.setAttribute('aria-label', '色板颜色 ' + (idx + 1));
+      inp.addEventListener('input', function () {
+        state.palette[idx] = inp.value;
+        state.preset = null;
+        renderPresets();
+        draw();
+      });
+      box.appendChild(inp);
+      paletteInputs.push(inp);
+    });
+  }
 
   function syncPaletteInputs() {
     for (var i = 0; i < paletteInputs.length; i++) paletteInputs[i].value = state.palette[i];
   }
 
+  function allPresets() {
+    return PRESETS.concat(importedPresets.map(function (p, i) {
+      return { key: 'imp:' + i, name: p.name, palette: p.palette, imported: true };
+    }));
+  }
+
   function renderPresets() {
     var box = $('#presets');
     box.innerHTML = '';
-    PRESETS.forEach(function (p) {
+    allPresets().forEach(function (p) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'preset' + (state.preset === p.key ? ' active' : '');
       var dots = p.palette.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('');
-      b.innerHTML = '<span class="dots">' + dots + '</span><span>' + p.name + '</span>';
+      var tag = p.imported ? '<span class="imp-tag">导</span>' : '';
+      b.innerHTML = '<span class="dots">' + dots + '</span><span>' + tag + escHtml(p.name) + '</span>';
       b.addEventListener('click', function () {
         state.palette = p.palette.slice();
         state.preset = p.key;
-        syncPaletteInputs();
+        buildPaletteInputs();
         renderPresets();
         draw();
       });
       box.appendChild(b);
     });
   }
+
+  /* ---------- 导入色板预设 ---------- */
+  $('#importBtn').addEventListener('click', function () { $('#presetFile').click(); });
+  $('#presetFile').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var found = parsePresetFile(reader.result, file.name);
+      if (found.length) {
+        found.forEach(function (p) {
+          importedPresets.push({ name: p.name, palette: p.palette });
+        });
+        saveImported();
+        /* 应用第一个导入的色板，并切换选中态 */
+        var first = importedPresets[importedPresets.length - found.length];
+        state.palette = first.palette.slice();
+        state.preset = 'imp:' + (importedPresets.length - found.length);
+        buildPaletteInputs();
+        renderPresets();
+        draw();
+      } else {
+        var btn = $('#importBtn');
+        btn.textContent = '格式无法识别';
+        setTimeout(function () { btn.textContent = '导入色板预设'; }, 1600);
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+    this.value = '';
+  });
 
   /* ---------- 滑块 ---------- */
   $('#rGrid').addEventListener('input', function (e) { state.gridWidth = +e.target.value; draw(); });
@@ -771,7 +945,7 @@
 
   /* ---------- 初始化 ---------- */
   renderPresets();
-  syncPaletteInputs();
+  buildPaletteInputs();
   document.getElementById('pixelDitherLib').textContent = document.getElementById('pixelDitherLib').textContent.trim() + '\n';
   useSample();
 })();
