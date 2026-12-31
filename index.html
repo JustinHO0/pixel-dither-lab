@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>像素抖动滤镜 · Pixel Dither Lab</title>
+<!-- 中文像素字体：Fusion Pixel（12px 用于标题/标签，10px 2 倍显示用于正文与控件） -->
+<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fontsource/fusion-pixel-12px-proportional-sc@6.0.2/index.css">
+<link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fontsource/fusion-pixel-10px-proportional-sc@6.0.2/index.css">
+<style>
+  :root {
+    /* 参考「Buttons & Knobs」仪表盘素材取色 */
+    --bg: #1c1d16;
+    --panel: #353629;
+    --panel-hi: #4e4f3d;
+    --panel-lo: #1f2018;
+    --panel-dk: #2b2c20;
+    --line: #0d0e09;
+    --line-2: #6a6850;
+    --cream: #f0e7cd;
+    --ink: #e8dfc4;
+    --ink-dim: #b3ad93;
+    --screen: #3d6861;
+    --screen-dk: #2c4f49;
+    --screen-hi: #5f9488;
+    --phos: #b7e2ce;
+    --green: #2a7539;
+    --green-dk: #1e5629;
+    --green-hi: #4d9b58;
+    --green-phos: #d3f3c2;
+    --red: #b95353;
+    --red-hi: #e08d8d;
+    --red-dk: #6f2f2f;
+    --red-mid: #c96560;
+    --orange: #cb854a;
+    --orange-hi: #eab385;
+    --orange-dk: #995d2b;
+    --f: 'Fusion Pixel 12px Proportional SC', 'Zpix', 'PingFang SC', 'Microsoft YaHei', monospace;
+    --fb: 'Fusion Pixel 10px Proportional SC', 'Zpix', 'PingFang SC', 'Microsoft YaHei', monospace;
+  }
+  * { box-sizing: border-box; border-radius: 0 !important; }
+  html { -webkit-font-smoothing: none; scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--fb);
+    font-size: 20px;
+    line-height: 1.5;
+    background-color: var(--bg);
+    background-image: radial-gradient(rgba(217, 207, 178, .085) 1px, transparent 1px);
+    background-size: 8px 8px;
+  }
+  ::selection { background: var(--screen); color: var(--phos); }
+  .wrap { width: min(1240px, calc(100% - 40px)); margin: 0 auto; padding-bottom: 28px; }
+
+  /* ===== 标题铭牌（青绿 LCD 屏，参考素材左下 Q△Γ∃I 屏） ===== */
+  .topbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 18px 0 0;
+  }
+  .nameplate {
+    display: inline-flex; align-items: baseline; gap: 14px;
+    background-color: var(--screen);
+    background-image: repeating-linear-gradient(0deg, rgba(16, 38, 33, .22) 0 2px, transparent 2px 4px);
+    border: 3px solid var(--line);
+    box-shadow: inset 3px 3px 0 var(--screen-dk), inset -3px -3px 0 var(--screen-hi);
+    padding: 6px 16px 8px;
+  }
+  .name-main {
+    font-family: var(--f); font-size: 36px; line-height: 1.25;
+    letter-spacing: .03em; color: #a9d8c4;
+  }
+  .name-sub {
+    font-family: var(--f); font-size: 12px; letter-spacing: .16em;
+    color: #8fbdb0;
+  }
+  .leds { display: grid; grid-template-columns: repeat(6, 10px); gap: 5px; padding-right: 4px; }
+  .leds i {
+    display: block; width: 10px; height: 10px; background: #3b3c2d;
+    box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .08), inset -2px -2px 0 rgba(0, 0, 0, .5);
+  }
+  .leds i.on {
+    background: #6cbc72;
+    box-shadow: inset 2px 2px 0 #a6e6a4, inset -2px -2px 0 #37733f;
+  }
+
+  /* ===== 工作区 ===== */
+  .lab {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 364px;
+    gap: 20px;
+    margin-top: 18px;
+    align-items: start;
+  }
+  .stage, .panel {
+    background: var(--panel);
+    border: 3px solid var(--line);
+    box-shadow: inset 3px 3px 0 var(--panel-hi), inset -3px -3px 0 var(--panel-lo);
+  }
+  .stage { overflow: hidden; }
+  .stage-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 12px;
+    border-bottom: 3px solid var(--line);
+    background: var(--panel-dk);
+  }
+  .seg { display: inline-flex; border: 3px solid var(--line); background: #24443d; box-shadow: inset 2px 2px 0 #17302b; }
+  .seg button {
+    font-family: var(--fb); font-size: 20px; line-height: 1.4;
+    color: #7fa89c; background: transparent; border: 0;
+    padding: 2px 16px; cursor: pointer;
+  }
+  .seg button + button { border-left: 3px solid var(--line); }
+  .seg button.active {
+    background: #8fd0bb; color: #16302b;
+    box-shadow: inset 2px 2px 0 #b9e6d8, inset -2px -2px 0 #5d9e8b;
+  }
+  .stage-info {
+    font-family: var(--fb); font-size: 20px; line-height: 1.4; letter-spacing: .02em;
+    color: var(--green-phos);
+    background-color: var(--green);
+    background-image: repeating-linear-gradient(0deg, rgba(15, 45, 21, .22) 0 2px, transparent 2px 4px);
+    border: 3px solid var(--line);
+    box-shadow: inset 2px 2px 0 var(--green-dk), inset -2px -2px 0 var(--green-hi);
+    padding: 2px 10px;
+  }
+
+  /* 画布区：青绿示波器屏 */
+  .canvas-wrap {
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 420px;
+    padding: 26px;
+    cursor: pointer;
+    background-color: #345b55;
+    background-image:
+      repeating-linear-gradient(0deg, rgba(13, 36, 31, .36) 0 2px, transparent 2px 4px),
+      radial-gradient(rgba(98, 151, 137, .35) 1px, transparent 1px);
+    background-size: auto, 24px 24px;
+  }
+  .canvas-wrap.dragover { box-shadow: inset 0 0 0 5px var(--orange); }
+  #previewCanvas {
+    display: block;
+    max-width: 100%;
+    max-height: 64vh;
+    width: auto; height: auto;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+    border: 3px solid #0d1815;
+    box-shadow: 0 0 0 4px #59857b, 0 0 0 7px #16241f;
+  }
+
+  /* ===== 控制面板 ===== */
+  .panel { padding: 2px 16px 16px; }
+  .group { padding: 12px 0; border-bottom: 3px solid var(--panel-lo); }
+  .group:last-of-type { border-bottom: 0; }
+  .group-title {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--f); font-size: 12px; letter-spacing: .14em;
+    color: var(--ink); margin-bottom: 10px;
+  }
+  .group-title::before {
+    content: ""; display: block; width: 10px; height: 10px;
+    background: #5aa862; border: 2px solid var(--line);
+    box-shadow: inset 2px 2px 0 #9be09b;
+  }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .btn {
+    font-family: var(--fb); font-size: 20px; line-height: 1.4;
+    color: var(--ink); background: #4b4c3b;
+    border: 3px solid var(--line); padding: 7px 14px; cursor: pointer;
+    box-shadow: inset 3px 3px 0 #656750, inset -3px -3px 0 #2c2d21;
+  }
+  .btn:hover { background: #575843; }
+  .btn:active { transform: translate(2px, 2px); box-shadow: inset 3px 3px 0 #2c2d21, inset -3px -3px 0 #656750; }
+  .btn.primary { background: var(--red); color: var(--cream); box-shadow: inset 3px 3px 0 var(--red-hi), inset -3px -3px 0 var(--red-dk); }
+  .btn.primary:hover { background: var(--red-mid); }
+  .btn.primary:active { box-shadow: inset 3px 3px 0 var(--red-dk), inset -3px -3px 0 var(--red-hi); }
+
+  .slider-row { margin-bottom: 12px; }
+  .slider-row:last-child { margin-bottom: 0; }
+  .slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 2px; }
+  .slider-head label { font-family: var(--fb); font-size: 20px; line-height: 1.4; color: var(--ink); }
+  .slider-head .val {
+    font-family: var(--fb); font-size: 20px; line-height: 1.4;
+    color: var(--green-phos); background: var(--green);
+    border: 2px solid var(--line);
+    box-shadow: inset 2px 2px 0 var(--green-dk);
+    padding: 0 6px; white-space: nowrap;
+  }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 22px; background: transparent; outline: none; margin: 0; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 10px; background: #23241b; border: 2px solid var(--line);
+    box-shadow: inset 0 3px 0 rgba(0, 0, 0, .5), inset 0 -2px 0 rgba(255, 255, 255, .08);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 20px; height: 20px; margin-top: -3px;
+    background: var(--orange); border: 3px solid var(--line);
+    box-shadow: inset 3px 3px 0 var(--orange-hi), inset -3px -3px 0 var(--orange-dk);
+  }
+  input[type=range]::-moz-range-track {
+    height: 10px; background: #23241b; border: 2px solid var(--line);
+    box-shadow: inset 0 3px 0 rgba(0, 0, 0, .5), inset 0 -2px 0 rgba(255, 255, 255, .08);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 20px; height: 20px; border-radius: 0;
+    background: var(--orange); border: 3px solid var(--line);
+    box-shadow: inset 3px 3px 0 var(--orange-hi), inset -3px -3px 0 var(--orange-dk);
+  }
+
+  .presets { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .preset {
+    display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px;
+    background: #4b4c3b; border: 3px solid var(--line);
+    padding: 6px 10px; cursor: pointer; color: var(--ink);
+    font-family: var(--fb); font-size: 20px; line-height: 1.4;
+    box-shadow: inset 3px 3px 0 #656750, inset -3px -3px 0 #2c2d21;
+  }
+  .preset:hover { background: #575843; }
+  .preset.active {
+    background: var(--screen); color: var(--phos);
+    border-color: #15231f;
+    box-shadow: inset 3px 3px 0 var(--screen-dk), inset -3px -3px 0 var(--screen-hi);
+  }
+  .dots { display: flex; gap: 3px; }
+  .dots i { width: 12px; height: 12px; display: block; border: 2px solid #7d7b62; }
+
+  .custom-palette { display: flex; align-items: center; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
+  .custom-palette .pal-label {
+    flex-basis: 100%;
+    font-family: var(--fb); font-size: 20px; line-height: 1.4;
+    color: var(--ink-dim); margin-right: 2px; white-space: nowrap;
+  }
+  .custom-palette input[type=color] {
+    -webkit-appearance: none; appearance: none;
+    width: 30px; height: 30px; padding: 0;
+    border: 3px solid var(--line); background: none; cursor: pointer; overflow: hidden;
+    box-shadow: inset 2px 2px 0 rgba(255, 255, 255, .3), inset -2px -2px 0 rgba(0, 0, 0, .3);
+  }
+  .custom-palette input[type=color]::-webkit-color-swatch-wrapper { padding: 1px; }
+  .custom-palette input[type=color]::-webkit-color-swatch { border: none; }
+
+  .actions { padding-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+
+  @media (max-width: 960px) {
+    .lab { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .name-main { font-size: 24px; }
+    .name-sub { display: none; }
+    .leds { display: none; }
+    .stage-info { width: 100%; }
+    #previewCanvas { max-height: 56vh; }
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="topbar">
+    <div class="nameplate">
+      <span class="name-main">像素抖动滤镜</span>
+      <span class="name-sub">PIXEL DITHER LAB</span>
+    </div>
+    <div class="leds" aria-hidden="true">
+      <i class="on"></i><i></i><i class="on"></i><i></i><i class="on"></i><i></i>
+      <i></i><i class="on"></i><i></i><i></i><i class="on"></i><i></i>
+      <i class="on"></i><i></i><i></i><i class="on"></i><i></i><i class="on"></i>
+    </div>
+  </header>
+
+  <section class="lab">
+    <div class="stage">
+      <div class="stage-bar">
+        <div class="seg" role="tablist" aria-label="预览模式">
+          <button type="button" id="viewOut" class="active">像素化</button>
+          <button type="button" id="viewOrig">原图</button>
+        </div>
+        <div class="stage-info" id="dimInfo">逻辑网格 — × —</div>
+      </div>
+      <div class="canvas-wrap" id="dropZone" title="点击选择图片，或把图片拖进来">
+        <canvas id="previewCanvas" width="1328" height="1768"></canvas>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="group">
+        <div class="group-title">图像来源</div>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="pickBtn">选择图片</button>
+          <button type="button" class="btn" id="sampleBtn">载入示例</button>
+          <input type="file" id="fileInput" accept="image/*" hidden>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">参数</div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="rGrid">网格宽度（逻辑像素）</label><span class="val" id="gridVal">166 × 221</span></div>
+          <input type="range" id="rGrid" min="80" max="280" step="1" value="166">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="rScale">放大倍数（最近邻）</label><span class="val" id="scaleVal">×8</span></div>
+          <input type="range" id="rScale" min="3" max="12" step="1" value="8">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="rSpread">抖动强度</label><span class="val" id="spreadVal">42</span></div>
+          <input type="range" id="rSpread" min="0" max="100" step="1" value="42">
+        </div>
+        <div class="slider-row">
+          <div class="slider-head"><label for="rGamma">伽马</label><span class="val" id="gammaVal">1.00</span></div>
+          <input type="range" id="rGamma" min="0.60" max="1.60" step="0.01" value="1.00">
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-title">色板预设</div>
+        <div class="presets" id="presets"></div>
+        <div class="custom-palette" id="paletteInputs">
+          <span class="pal-label">自定义 7 色</span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="button" class="btn primary" id="downloadBtn">下载 PNG</button>
+        <button type="button" class="btn" id="copyBtn">复制 JS 代码</button>
+      </div>
+    </aside>
+  </section>
+</div>
+
+<!-- 示例图（同一站点资产，已开启 CORS，可安全 getImageData） -->
+<img id="sampleImg" src="https://media.doubao.com/space/api/box/stream/download/all_by_mount_point/SerPbzCQGorUHFx18NzcxCsnnUe" crossorigin="anonymous" alt="" style="display:none">
+
+<!-- ===== 独立滤镜库（与 pixel-dither.js 完全一致） ===== -->
+<script id="pixelDitherLib">
+/*!
+ * pixel-dither.js — 「限色板 + 4×4 Bayer 有序抖动」像素画滤镜
+ * 无依赖 · 浏览器 Canvas 2D · 可直接引入任意网页
+ *
+ * 与本地 Python 版流程一致：
+ *   1) 高质量重采样到低分辨率「逻辑像素网格」
+ *   2) 逐像素做伽马 → 叠加 4×4 Bayer 阈值偏移 → 取色板中最近的颜色
+ *   3) 用小画布最近邻放大（硬边像素块）
+ *
+ * 用法：
+ *   PixelDither.render('photo.jpg', {
+ *     gridWidth: 166,      // 逻辑像素宽度，高度按原图比例自动计算
+ *     scale: 8,            // 最近邻放大倍数（整数）
+ *     spread: 42,          // 抖动强度 0~100；0 = 不抖动，纯色块
+ *     gamma: 1.0,          // 抖动前伽马：<1 提亮暗部，>1 压暗
+ *     palette: ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'],
+ *     blueProtect: null    // 可选：{ threshold: 14, mid: '#2f7aa6', hi: '#8adcf2' }
+ *   }).then(function (canvas) {
+ *     document.body.appendChild(canvas);
+ *   });
+ */
+(function (root) {
+  'use strict';
+
+  /* 经典 4×4 Bayer 矩阵，值是 0~15 的排序序号 */
+  var BAYER4 = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5]
+  ];
+
+  var DEFAULT_PALETTE = ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'];
+
+  var DEFAULTS = {
+    gridWidth: 166,
+    scale: 8,
+    spread: 42,
+    gamma: 1.0,
+    palette: DEFAULT_PALETTE,
+    blueProtect: null
+  };
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '').trim();
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+  function normalize(options) {
+    var o = {
+      gridWidth: DEFAULTS.gridWidth,
+      scale: DEFAULTS.scale,
+      spread: DEFAULTS.spread,
+      gamma: DEFAULTS.gamma,
+      palette: DEFAULTS.palette,
+      blueProtect: DEFAULTS.blueProtect
+    };
+    if (options) {
+      if (options.gridWidth != null) o.gridWidth = options.gridWidth;
+      if (options.scale != null) o.scale = options.scale;
+      if (options.spread != null) o.spread = options.spread;
+      if (options.gamma != null) o.gamma = options.gamma;
+      if (options.blueProtect != null) o.blueProtect = options.blueProtect;
+      if (Array.isArray(options.palette) && options.palette.length >= 2) o.palette = options.palette;
+    }
+    return o;
+  }
+
+  /* 把 ImageData 就地量化为「限色板 + Bayer 抖动」结果 */
+  function ditherImageData(imgData, options) {
+    var o = normalize(options);
+    var data = imgData.data, w = imgData.width, h = imgData.height;
+    var pal = o.palette.map(hexToRgb);
+    var spread = o.spread, gamma = o.gamma;
+
+    var bp = o.blueProtect;
+    var bpMid = bp ? hexToRgb(bp.mid || '#2f7aa6') : null;
+    var bpHi = bp ? hexToRgb(bp.hi || '#8adcf2') : null;
+    var bpThr = bp && bp.threshold != null ? bp.threshold : 14;
+
+    /* 伽马查找表，避免逐像素 pow */
+    var lut = new Uint8ClampedArray(256);
+    for (var i = 0; i < 256; i++) lut[i] = Math.round(255 * Math.pow(i / 255, gamma));
+
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var p = (y * w + x) * 4;
+        var r = lut[data[p]], g = lut[data[p + 1]], b = lut[data[p + 2]];
+
+        /* Bayer 阈值：-0.5 ~ +0.5，乘以 spread 后加到三个通道 */
+        var bayer = (BAYER4[y & 3][x & 3] + 0.5) / 16 - 0.5;
+        var off = bayer * spread;
+
+        /* 可选：蓝光保护——蓝色主导的像素直接落到两级蓝，避免被抖动冲淡 */
+        if (bp) {
+          var blueness = b - Math.max(r, g);
+          if (blueness > bpThr + (bayer + 0.5) * 10) {
+            var lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            var c = lum > 165 + bayer * 40 ? bpHi : bpMid;
+            data[p] = c[0]; data[p + 1] = c[1]; data[p + 2] = c[2]; data[p + 3] = 255;
+            continue;
+          }
+        }
+
+        var nr = clamp(r + off, 0, 255);
+        var ng = clamp(g + off, 0, 255);
+        var nb = clamp(b + off, 0, 255);
+
+        /* 在色板里找欧氏距离最近的颜色 */
+        var best = 0, bestD = Infinity;
+        for (var k = 0; k < pal.length; k++) {
+          var dr = nr - pal[k][0], dg = ng - pal[k][1], db = nb - pal[k][2];
+          var d = dr * dr + dg * dg + db * db;
+          if (d < bestD) { bestD = d; best = k; }
+        }
+        data[p] = pal[best][0];
+        data[p + 1] = pal[best][1];
+        data[p + 2] = pal[best][2];
+        data[p + 3] = 255;
+      }
+    }
+    return imgData;
+  }
+
+  /* 同步版本：source 为已加载完成的 img / canvas / ImageBitmap */
+  function renderSync(source, options) {
+    var o = normalize(options);
+    var sw = source.naturalWidth || source.videoWidth || source.width;
+    var sh = source.naturalHeight || source.videoHeight || source.height;
+    if (!sw || !sh) throw new Error('PixelDither: 无效的图片源');
+
+    var gw = Math.max(8, Math.round(o.gridWidth));
+    var gh = Math.max(8, Math.round(gw * sh / sw));
+    var scale = Math.max(1, Math.round(o.scale));
+
+    /* 1) 高质量缩到逻辑像素网格 */
+    var low = document.createElement('canvas');
+    low.width = gw; low.height = gh;
+    var lctx = low.getContext('2d', { willReadFrequently: true });
+    lctx.imageSmoothingEnabled = true;
+    lctx.imageSmoothingQuality = 'high';
+    lctx.drawImage(source, 0, 0, gw, gh);
+
+    /* 2) 伽马 + Bayer 抖动 + 限色板量化 */
+    var imgData = lctx.getImageData(0, 0, gw, gh);
+    ditherImageData(imgData, o);
+    lctx.putImageData(imgData, 0, 0);
+
+    /* 3) 最近邻整数倍放大，得到硬边像素块 */
+    var out = document.createElement('canvas');
+    out.width = gw * scale;
+    out.height = gh * scale;
+    var octx = out.getContext('2d');
+    octx.imageSmoothingEnabled = false;
+    octx.drawImage(low, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function loadSource(source) {
+    if (typeof source !== 'string') return Promise.resolve(source);
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      img.crossOrigin = 'anonymous'; /* 跨域图片需服务端允许 CORS，否则 getImageData 会被拦截 */
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error('PixelDither: 图片加载失败，或该图片不允许跨域读取（缺少 CORS 头）')); };
+      img.src = source;
+    });
+  }
+
+  /* 异步版本：source 可以是 URL / 已加载图片 / 画布 */
+  function render(source, options) {
+    return loadSource(source).then(function (img) { return renderSync(img, options); });
+  }
+
+  var api = {
+    render: render,
+    renderSync: renderSync,
+    ditherImageData: ditherImageData,
+    hexToRgb: hexToRgb,
+    BAYER4: BAYER4,
+    DEFAULT_PALETTE: DEFAULT_PALETTE
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.PixelDither = api;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+
+<!-- ===== 页面交互 ===== -->
+<script>
+(function () {
+  'use strict';
+
+  var PRESETS = [
+    { key: 'eyeball', name: '机械巨眼 · 灰绿', palette: ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'] },
+    { key: 'bone',    name: '骨殿 · 锈褐',   palette: ['#0d1113', '#232e2c', '#44534d', '#8b978b', '#d8d4c2', '#6e4a2c', '#a87243'] },
+    { key: 'gold',    name: '黄金无限城',   palette: ['#0a0806', '#221910', '#453019', '#7a5a2c', '#b0863f', '#d9b968', '#f2e6bd'] },
+    { key: 'harbor',  name: '幽灵港 · 墨蓝', palette: ['#070b12', '#131e30', '#2c3d54', '#5f7388', '#a9b4bb', '#ddd9c9', '#6e4a30'] }
+  ];
+
+  var state = {
+    img: null,
+    viewingOriginal: false,
+    gridWidth: 166,
+    scale: 8,
+    spread: 42,
+    gamma: 1.0,
+    palette: PRESETS[0].palette.slice(),
+    preset: PRESETS[0].key
+  };
+
+  var $ = function (s) { return document.querySelector(s); };
+  var canvas = $('#previewCanvas');
+  var fileInput = $('#fileInput');
+  var sampleImg = $('#sampleImg');
+
+  function options() {
+    return {
+      gridWidth: state.gridWidth,
+      scale: state.scale,
+      spread: state.spread,
+      gamma: state.gamma,
+      palette: state.palette
+    };
+  }
+
+  function draw() {
+    if (!state.img) return;
+    var sw = state.img.naturalWidth || state.img.width;
+    var sh = state.img.naturalHeight || state.img.height;
+    var gw = Math.round(state.gridWidth);
+    var gh = Math.max(8, Math.round(gw * sh / sw));
+
+    if (state.viewingOriginal) {
+      canvas.width = gw * state.scale;
+      canvas.height = gh * state.scale;
+      var octx = canvas.getContext('2d');
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = 'high';
+      octx.drawImage(state.img, 0, 0, canvas.width, canvas.height);
+    } else {
+      var out = PixelDither.renderSync(state.img, options());
+      canvas.width = out.width;
+      canvas.height = out.height;
+      var ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(out, 0, 0);
+    }
+
+    $('#dimInfo').textContent = '逻辑网格 ' + gw + ' × ' + gh + ' · 输出 ' + (gw * state.scale) + ' × ' + (gh * state.scale);
+    $('#gridVal').textContent = gw + ' × ' + gh;
+  }
+
+  /* ---------- 色板控件 ---------- */
+  var paletteInputs = [];
+  (function buildPaletteInputs() {
+    var box = $('#paletteInputs');
+    for (var i = 0; i < 7; i++) {
+      (function (idx) {
+        var inp = document.createElement('input');
+        inp.type = 'color';
+        inp.setAttribute('aria-label', '色板颜色 ' + (idx + 1));
+        inp.addEventListener('input', function () {
+          state.palette[idx] = inp.value;
+          state.preset = null;
+          renderPresets();
+          draw();
+        });
+        box.appendChild(inp);
+        paletteInputs.push(inp);
+      })(i);
+    }
+  })();
+
+  function syncPaletteInputs() {
+    for (var i = 0; i < paletteInputs.length; i++) paletteInputs[i].value = state.palette[i];
+  }
+
+  function renderPresets() {
+    var box = $('#presets');
+    box.innerHTML = '';
+    PRESETS.forEach(function (p) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'preset' + (state.preset === p.key ? ' active' : '');
+      var dots = p.palette.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('');
+      b.innerHTML = '<span class="dots">' + dots + '</span><span>' + p.name + '</span>';
+      b.addEventListener('click', function () {
+        state.palette = p.palette.slice();
+        state.preset = p.key;
+        syncPaletteInputs();
+        renderPresets();
+        draw();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  /* ---------- 滑块 ---------- */
+  $('#rGrid').addEventListener('input', function (e) { state.gridWidth = +e.target.value; draw(); });
+  $('#rScale').addEventListener('input', function (e) {
+    state.scale = +e.target.value;
+    $('#scaleVal').textContent = '×' + state.scale;
+    draw();
+  });
+  $('#rSpread').addEventListener('input', function (e) {
+    state.spread = +e.target.value;
+    $('#spreadVal').textContent = state.spread;
+    draw();
+  });
+  $('#rGamma').addEventListener('input', function (e) {
+    state.gamma = +e.target.value;
+    $('#gammaVal').textContent = state.gamma.toFixed(2);
+    draw();
+  });
+
+  /* ---------- 视图切换 ---------- */
+  function setView(orig) {
+    state.viewingOriginal = orig;
+    $('#viewOut').classList.toggle('active', !orig);
+    $('#viewOrig').classList.toggle('active', orig);
+    draw();
+  }
+  $('#viewOut').addEventListener('click', function () { setView(false); });
+  $('#viewOrig').addEventListener('click', function () { setView(true); });
+
+  /* ---------- 图片来源 ---------- */
+  function loadFile(file) {
+    if (!file || !/^image\//.test(file.type)) return;
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      state.img = img;
+      setView(false);
+    };
+    img.src = url;
+  }
+
+  $('#pickBtn').addEventListener('click', function () { fileInput.click(); });
+  $('#dropZone').addEventListener('click', function () { fileInput.click(); });
+  fileInput.addEventListener('change', function () { loadFile(fileInput.files[0]); fileInput.value = ''; });
+
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    $('#dropZone').addEventListener(ev, function (e) {
+      e.preventDefault(); e.stopPropagation();
+      $('#dropZone').classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    $('#dropZone').addEventListener(ev, function (e) {
+      e.preventDefault(); e.stopPropagation();
+      $('#dropZone').classList.remove('dragover');
+    });
+  });
+  $('#dropZone').addEventListener('drop', function (e) {
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    loadFile(f);
+  });
+
+  /* 示例图：优先用已上传的示例，失败则用程序绘制的兜底示例 */
+  function fallbackSample() {
+    var c = document.createElement('canvas');
+    c.width = 900; c.height = 1200;
+    var x = c.getContext('2d');
+    var g = x.createLinearGradient(0, 0, 0, 1200);
+    g.addColorStop(0, '#1a2220'); g.addColorStop(0.55, '#5a6660'); g.addColorStop(1, '#141a18');
+    x.fillStyle = g; x.fillRect(0, 0, 900, 1200);
+    var cx = 450, cy = 640;
+    var rg = x.createRadialGradient(cx, cy, 40, cx, cy, 330);
+    rg.addColorStop(0, '#cfcab4'); rg.addColorStop(0.6, '#8b8f80'); rg.addColorStop(1, '#2a302c');
+    x.fillStyle = rg; x.beginPath(); x.arc(cx, cy, 330, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#101412'; x.beginPath(); x.arc(cx, cy, 120, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#2f7aa6'; x.beginPath(); x.arc(cx, cy, 60, 0, Math.PI * 2); x.fill();
+    x.fillStyle = '#8adcf2'; x.beginPath(); x.arc(cx, cy, 22, 0, Math.PI * 2); x.fill();
+    x.strokeStyle = '#1a211d'; x.lineWidth = 10;
+    for (var i = 0; i < 6; i++) { x.beginPath(); x.arc(cx, cy, 360 + i * 55, Math.PI * 1.08, Math.PI * 1.92); x.stroke(); }
+    return c;
+  }
+
+  function useSample() {
+    if (sampleImg.complete && sampleImg.naturalWidth) {
+      state.img = sampleImg;
+      setView(false);
+    } else {
+      sampleImg.addEventListener('load', function () { state.img = sampleImg; setView(false); }, { once: true });
+      sampleImg.addEventListener('error', function () { state.img = fallbackSample(); setView(false); }, { once: true });
+    }
+  }
+  $('#sampleBtn').addEventListener('click', function () { useSample(); });
+
+  /* ---------- 下载 / 复制 ---------- */
+  $('#downloadBtn').addEventListener('click', function () {
+    if (!state.img) return;
+    var out = PixelDither.renderSync(state.img, options());
+    out.toBlob(function (blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'pixel-dither.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    }, 'image/png');
+  });
+
+  $('#copyBtn').addEventListener('click', function () {
+    var btn = $('#copyBtn');
+    var code = document.getElementById('pixelDitherLib').textContent.trim() + '\n';
+    function done() {
+      btn.textContent = '已复制 ✓';
+      setTimeout(function () { btn.textContent = '复制 JS 代码'; }, 1600);
+    }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = code; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      ta.remove();
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, fallback);
+    } else { fallback(); }
+  });
+
+
+  /* ---------- 初始化 ---------- */
+  renderPresets();
+  syncPaletteInputs();
+  document.getElementById('pixelDitherLib').textContent = document.getElementById('pixelDitherLib').textContent.trim() + '\n';
+  useSample();
+})();
+</script>
+</body>
+</html>
