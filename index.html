@@ -213,7 +213,21 @@
     box-shadow: inset 3px 3px 0 var(--orange-hi), inset -3px -3px 0 var(--orange-dk);
   }
 
-  .presets { display: grid; grid-template-columns: 1fr; gap: 8px; }
+  .presets { display: block; }
+  .cat { border: 3px solid var(--line); background: var(--panel-dk); box-shadow: inset 2px 2px 0 #403f31, inset -2px -2px 0 #202118; }
+  .cat + .cat { margin-top: 10px; }
+  .cat-head {
+    display: flex; align-items: center; gap: 8px; width: 100%;
+    font-family: var(--f); font-size: 12px; letter-spacing: .12em;
+    color: var(--ink); background: #3f4032; border: 0; border-bottom: 3px solid var(--line);
+    padding: 8px 10px; cursor: pointer; text-align: left;
+  }
+  .cat-head:hover { background: #4a4b3a; }
+  .cat-head .cat-arrow { font-family: var(--fb); font-size: 20px; line-height: 1; color: var(--green-phos); width: 14px; }
+  .cat-head .cat-count { font-family: var(--fb); font-size: 20px; line-height: 1; color: var(--ink-dim); margin-left: auto; }
+  .cat.collapsed .cat-head { border-bottom: 0; }
+  .cat-body { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 8px; }
+  .cat.collapsed .cat-body { display: none; }
   .preset {
     display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 10px;
     background: #4b4c3b; border: 3px solid var(--line);
@@ -230,6 +244,7 @@
   .dots { display: flex; gap: 3px; }
   .dots i { width: 12px; height: 12px; display: block; border: 2px solid #7d7b62; }
   .preset.import {
+    margin-top: 10px;
     justify-content: center; gap: 6px;
     background: #3a3b2e; color: var(--ink-dim);
     box-shadow: inset 3px 3px 0 #4d4e3d, inset -3px -3px 0 #202118;
@@ -550,19 +565,31 @@
 (function () {
   'use strict';
 
+  var CATS = [
+    { key: 'mono', name: '同色系' },
+    { key: 'contrast', name: '撞色 · 补色系' }
+  ];
+
   var PRESETS = [
-    { key: 'eyeball', name: '机械巨眼 · 灰绿', palette: ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'] },
-    { key: 'bone',    name: '骨殿 · 锈褐',   palette: ['#0d1113', '#232e2c', '#44534d', '#8b978b', '#d8d4c2', '#6e4a2c', '#a87243'] },
-    { key: 'gold',    name: '黄金无限城',   palette: ['#0a0806', '#221910', '#453019', '#7a5a2c', '#b0863f', '#d9b968', '#f2e6bd'] },
-    { key: 'harbor',  name: '幽灵港 · 墨蓝', palette: ['#070b12', '#131e30', '#2c3d54', '#5f7388', '#a9b4bb', '#ddd9c9', '#6e4a30'] },
-    { key: 'eclipse', name: '日蚀神像 · 骨金', palette: ['#0a0a0b', '#242422', '#4b4a46', '#87847c', '#c9c5b6', '#f4efe0', '#c2913f'] },
-    { key: 'waste',   name: '蚀日荒原 · 冷灰', palette: ['#0a0c0f', '#28323a', '#5c6c78', '#aab4b8', '#e7e3d6', '#8c372a', '#4f2019'] },
-    { key: 'lava',    name: '熔炉 · 熔岩',   palette: ['#0d0705', '#2a120a', '#5a2210', '#9c3c16', '#d4682a', '#f2a24e', '#f7e2b0'] },
-    { key: 'polar',   name: '极地 · 冰蓝',   palette: ['#06101a', '#12293d', '#2a5373', '#5f93b3', '#a9d1e0', '#e3f3fa', '#7c6fd0'] },
-    { key: 'dusk',    name: '暮色 · 紫霞',   palette: ['#0d0814', '#241537', '#4a2d62', '#805386', '#b98bb5', '#f0cad9', '#f2b36b'] },
-    { key: 'moss',    name: '菌林 · 荧光',   palette: ['#04100c', '#0e2a22', '#1f5244', '#3f8a6a', '#8ad6a0', '#e6f4c8', '#d3e84a'] },
-    { key: 'bronze',  name: '铁锈 · 青铜',   palette: ['#0b0b09', '#22241d', '#4a4c33', '#7f7d4d', '#b8b06a', '#e4dca6', '#4fa39a'] },
-    { key: 'altar',   name: '血色 · 祭坛',   palette: ['#100506', '#2e0a0c', '#5a1418', '#8f2424', '#c94a3a', '#f0b090', '#e8d8c0'] }
+    { key: 'eyeball', cat: 'mono', name: '机械巨眼 · 灰绿', palette: ['#0c0d0c', '#232623', '#4b5048', '#868a7c', '#e2ddc4', '#2f7aa6', '#8adcf2'] },
+    { key: 'bone',    cat: 'mono', name: '骨殿 · 锈褐',   palette: ['#0d1113', '#232e2c', '#44534d', '#8b978b', '#d8d4c2', '#6e4a2c', '#a87243'] },
+    { key: 'gold',    cat: 'mono', name: '黄金无限城',   palette: ['#0a0806', '#221910', '#453019', '#7a5a2c', '#b0863f', '#d9b968', '#f2e6bd'] },
+    { key: 'harbor',  cat: 'mono', name: '幽灵港 · 墨蓝', palette: ['#070b12', '#131e30', '#2c3d54', '#5f7388', '#a9b4bb', '#ddd9c9', '#6e4a30'] },
+    { key: 'eclipse', cat: 'mono', name: '日蚀神像 · 骨金', palette: ['#0a0a0b', '#242422', '#4b4a46', '#87847c', '#c9c5b6', '#f4efe0', '#c2913f'] },
+    { key: 'waste',   cat: 'mono', name: '蚀日荒原 · 冷灰', palette: ['#0a0c0f', '#28323a', '#5c6c78', '#aab4b8', '#e7e3d6', '#8c372a', '#4f2019'] },
+    { key: 'lava',    cat: 'mono', name: '熔炉 · 熔岩',   palette: ['#0d0705', '#2a120a', '#5a2210', '#9c3c16', '#d4682a', '#f2a24e', '#f7e2b0'] },
+    { key: 'polar',   cat: 'mono', name: '极地 · 冰蓝',   palette: ['#06101a', '#12293d', '#2a5373', '#5f93b3', '#a9d1e0', '#e3f3fa', '#7c6fd0'] },
+    { key: 'dusk',    cat: 'mono', name: '暮色 · 紫霞',   palette: ['#0d0814', '#241537', '#4a2d62', '#805386', '#b98bb5', '#f0cad9', '#f2b36b'] },
+    { key: 'moss',    cat: 'mono', name: '菌林 · 荧光',   palette: ['#04100c', '#0e2a22', '#1f5244', '#3f8a6a', '#8ad6a0', '#e6f4c8', '#d3e84a'] },
+    { key: 'bronze',  cat: 'mono', name: '铁锈 · 青铜',   palette: ['#0b0b09', '#22241d', '#4a4c33', '#7f7d4d', '#b8b06a', '#e4dca6', '#4fa39a'] },
+    { key: 'altar',   cat: 'mono', name: '血色 · 祭坛',   palette: ['#100506', '#2e0a0c', '#5a1418', '#8f2424', '#c94a3a', '#f0b090', '#e8d8c0'] },
+    /* 撞色 / 补色系：冷暖对撞、色环两端对冲 */
+    { key: 'cobalt',  cat: 'contrast', name: '钴蓝 · 熔金', palette: ['#080d1a', '#14234a', '#2a4e9c', '#5e8ee0', '#ffefc4', '#f2a52e', '#e06a22'] },
+    { key: 'venom',   cat: 'contrast', name: '毒液 · 紫绿', palette: ['#0b0914', '#20163a', '#452a78', '#8a4ec8', '#d6f064', '#74d848', '#f4f0d0'] },
+    { key: 'neon',    cat: 'contrast', name: '霓虹 · 品青', palette: ['#0a0c14', '#141c2e', '#28466a', '#f4e8f2', '#f23a98', '#ff86c8', '#2cd6e2'] },
+    { key: 'tide',    cat: 'contrast', name: '赤潮 · 青绿', palette: ['#07100f', '#0e2a28', '#1a5a54', '#48b2a6', '#e8e4d0', '#d23a2c', '#f4703c'] },
+    { key: 'aurora',  cat: 'contrast', name: '冰火 · 极光', palette: ['#081018', '#122a3e', '#27607f', '#6fc4d8', '#f4f4ec', '#e04a52', '#ff9a6a'] },
+    { key: 'amber',   cat: 'contrast', name: '靛紫 · 琥珀', palette: ['#0c0818', '#1e143c', '#40307a', '#7a6ac8', '#ffe9a8', '#f2b030', '#e87a2a'] }
   ];
 
   var state = {
@@ -573,7 +600,8 @@
     spread: 42,
     gamma: 1.0,
     palette: PRESETS[0].palette.slice(),
-    preset: PRESETS[0].key
+    preset: PRESETS[0].key,
+    collapsed: { mono: false, contrast: false, imp: false }
   };
 
   var $ = function (s) { return document.querySelector(s); };
@@ -760,29 +788,57 @@
   }
 
   function allPresets() {
-    return PRESETS.concat(importedPresets.map(function (p, i) {
-      return { key: 'imp:' + i, name: p.name, palette: p.palette, imported: true };
-    }));
+    var arr = PRESETS.map(function (p) { return { key: p.key, cat: p.cat, name: p.name, palette: p.palette }; });
+    importedPresets.forEach(function (p, i) {
+      arr.push({ key: 'imp:' + i, cat: 'imp', name: p.name, palette: p.palette, imported: true });
+    });
+    return arr;
   }
 
+  function presetButton(p) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'preset' + (state.preset === p.key ? ' active' : '');
+    var dots = p.palette.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('');
+    var tag = p.imported ? '<span class="imp-tag">导</span>' : '';
+    b.innerHTML = '<span class="dots">' + dots + '</span><span>' + tag + escHtml(p.name) + '</span>';
+    b.addEventListener('click', function () {
+      state.palette = p.palette.slice();
+      state.preset = p.key;
+      buildPaletteInputs();
+      renderPresets();
+      draw();
+    });
+    return b;
+  }
+
+  /* 可折叠分组：同色系 / 撞色·补色系 / 已导入 */
   function renderPresets() {
     var box = $('#presets');
     box.innerHTML = '';
-    allPresets().forEach(function (p) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'preset' + (state.preset === p.key ? ' active' : '');
-      var dots = p.palette.map(function (c) { return '<i style="background:' + c + '"></i>'; }).join('');
-      var tag = p.imported ? '<span class="imp-tag">导</span>' : '';
-      b.innerHTML = '<span class="dots">' + dots + '</span><span>' + tag + escHtml(p.name) + '</span>';
-      b.addEventListener('click', function () {
-        state.palette = p.palette.slice();
-        state.preset = p.key;
-        buildPaletteInputs();
+    var list = allPresets();
+    var cats = CATS.concat([{ key: 'imp', name: '已导入' }]);
+    cats.forEach(function (c) {
+      var items = list.filter(function (p) { return p.cat === c.key; });
+      if (!items.length) return;
+      var wrap = document.createElement('div');
+      wrap.className = 'cat' + (state.collapsed[c.key] ? ' collapsed' : '');
+      var head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'cat-head';
+      head.setAttribute('aria-expanded', state.collapsed[c.key] ? 'false' : 'true');
+      head.innerHTML = '<span class="cat-arrow">' + (state.collapsed[c.key] ? '▸' : '▾') + '</span>' +
+        '<span>' + escHtml(c.name) + '</span><span class="cat-count">' + items.length + '</span>';
+      head.addEventListener('click', function () {
+        state.collapsed[c.key] = !state.collapsed[c.key];
         renderPresets();
-        draw();
       });
-      box.appendChild(b);
+      var body = document.createElement('div');
+      body.className = 'cat-body';
+      items.forEach(function (p) { body.appendChild(presetButton(p)); });
+      wrap.appendChild(head);
+      wrap.appendChild(body);
+      box.appendChild(wrap);
     });
   }
 
@@ -803,6 +859,7 @@
         var first = importedPresets[importedPresets.length - found.length];
         state.palette = first.palette.slice();
         state.preset = 'imp:' + (importedPresets.length - found.length);
+        state.collapsed.imp = false;
         buildPaletteInputs();
         renderPresets();
         draw();
