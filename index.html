@@ -256,6 +256,18 @@
     border: 2px solid var(--line); box-shadow: inset 2px 2px 0 var(--green-dk);
     padding: 1px 4px; margin-right: 4px;
   }
+  .preset.orig {
+    width: 100%; justify-content: center; margin-bottom: 10px;
+    background: #3a3b2e; color: var(--ink);
+    box-shadow: inset 3px 3px 0 #565741, inset -3px -3px 0 #202118;
+  }
+  .preset.orig:hover { background: #464738; }
+  .preset.orig.active {
+    background: var(--screen); color: var(--phos);
+    box-shadow: inset 3px 3px 0 var(--screen-dk), inset -3px -3px 0 var(--screen-hi);
+  }
+  .pal-swatches { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+  .pal-swatches i { width: 16px; height: 16px; display: block; border: 2px solid #7d7b62; }
 
   .custom-palette { display: flex; align-items: center; gap: 7px; margin-top: 12px; flex-wrap: wrap; }
   .custom-palette .pal-label {
@@ -347,6 +359,7 @@
 
       <div class="group">
         <div class="group-title">色板预设</div>
+        <button type="button" class="preset orig" id="origBtn">原色模式 · 从原图提炼 32 色</button>
         <div class="presets" id="presets"></div>
         <button type="button" class="preset import" id="importBtn">导入色板预设</button>
         <input type="file" id="presetFile" accept=".json,.txt,.hex,.gpl,.pal,application/json,text/plain" hidden>
@@ -760,12 +773,99 @@
     try { localStorage.setItem(IMPORT_STORE, JSON.stringify(importedPresets)); } catch (e) {}
   }
 
+  /* 原色模式：中位切分（median cut）从原图提炼 32 色 */
+  function extractOriginalPalette(img, n) {
+    var sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+    if (!sw || !sh) return null;
+    var k = Math.min(1, 160 / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+    var c = document.createElement('canvas'); c.width = w; c.height = h;
+    var cx = c.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(img, 0, 0, w, h);
+    var d = cx.getImageData(0, 0, w, h).data;
+    var pts = [];
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 16) continue;
+      pts.push([d[i], d[i + 1], d[i + 2]]);
+    }
+    if (!pts.length) return null;
+    function boxRange(box) {
+      var mn = [255, 255, 255], mx = [0, 0, 0];
+      for (var p = 0; p < box.length; p++) {
+        for (var ch = 0; ch < 3; ch++) {
+          var v = box[p][ch];
+          if (v < mn[ch]) mn[ch] = v;
+          if (v > mx[ch]) mx[ch] = v;
+        }
+      }
+      return { mn: mn, mx: mx };
+    }
+    var boxes = [pts];
+    while (boxes.length < n) {
+      var bi = -1, best = -1;
+      for (var b = 0; b < boxes.length; b++) {
+        if (boxes[b].length < 2) continue;
+        var r = boxRange(boxes[b]);
+        var rng = Math.max(r.mx[0] - r.mn[0], r.mx[1] - r.mn[1], r.mx[2] - r.mn[2]);
+        var sc = rng * Math.sqrt(boxes[b].length);
+        if (sc > best) { best = sc; bi = b; }
+      }
+      if (bi < 0) break;
+      var box = boxes[bi];
+      var rr = boxRange(box);
+      var ch2 = 0;
+      if (rr.mx[1] - rr.mn[1] > rr.mx[ch2] - rr.mn[ch2]) ch2 = 1;
+      if (rr.mx[2] - rr.mn[2] > rr.mx[ch2] - rr.mn[ch2]) ch2 = 2;
+      box.sort(function (a, b2) { return a[ch2] - b2[ch2]; });
+      var mid = box.length >> 1;
+      boxes.splice(bi, 1, box.slice(0, mid), box.slice(mid));
+    }
+    var cols = [];
+    boxes.forEach(function (bx) {
+      var r = 0, g = 0, bl = 0;
+      bx.forEach(function (p) { r += p[0]; g += p[1]; bl += p[2]; });
+      cols.push(rgbToHex(r / bx.length, g / bx.length, bl / bx.length));
+    });
+    /* 去重 + 按亮度从暗到亮排序 */
+    var seen = {}, out = [];
+    cols.forEach(function (c2) { if (c2 && !seen[c2]) { seen[c2] = 1; out.push(c2); } });
+    out.sort(function (a, b3) {
+      var A = PixelDither.hexToRgb(a), B = PixelDither.hexToRgb(b3);
+      return (0.299 * A[0] + 0.587 * A[1] + 0.114 * A[2]) - (0.299 * B[0] + 0.587 * B[1] + 0.114 * B[2]);
+    });
+    return out.length >= 2 ? out : null;
+  }
+
+  function applyOriginal() {
+    if (!state.img) return;
+    var cols = extractOriginalPalette(state.img, 32);
+    if (!cols) return;
+    state.palette = cols;
+    state.preset = 'orig';
+    buildPaletteInputs();
+    renderPresets();
+    draw();
+  }
+  $('#origBtn').addEventListener('click', function () { applyOriginal(); });
+
   var paletteInputs = [];
   function buildPaletteInputs() {
     var box = $('#paletteInputs');
     while (box.children.length > 1) box.removeChild(box.lastChild);
     paletteInputs = [];
     var label = box.querySelector('.pal-label');
+    if (state.preset === 'orig') {
+      if (label) label.textContent = '原图取色 ' + state.palette.length + ' 色';
+      var sw = document.createElement('div');
+      sw.className = 'pal-swatches';
+      state.palette.forEach(function (c) {
+        var s = document.createElement('i');
+        s.style.background = c;
+        sw.appendChild(s);
+      });
+      box.appendChild(sw);
+      return;
+    }
     if (label) label.textContent = '自定义 ' + state.palette.length + ' 色';
     state.palette.forEach(function (c, idx) {
       var inp = document.createElement('input');
@@ -816,6 +916,8 @@
   function renderPresets() {
     var box = $('#presets');
     box.innerHTML = '';
+    var ob = $('#origBtn');
+    if (ob) ob.classList.toggle('active', state.preset === 'orig');
     var list = allPresets();
     var cats = CATS.concat([{ key: 'imp', name: '已导入' }]);
     cats.forEach(function (c) {
@@ -902,13 +1004,20 @@
   $('#viewOrig').addEventListener('click', function () { setView(true); });
 
   /* ---------- 图片来源 ---------- */
+  function acceptImg(img) {
+    state.img = img;
+    state.viewingOriginal = false;
+    $('#viewOut').classList.add('active');
+    $('#viewOrig').classList.remove('active');
+    if (state.preset === 'orig') applyOriginal(); else draw();
+  }
+
   function loadFile(file) {
     if (!file || !/^image\//.test(file.type)) return;
     var url = URL.createObjectURL(file);
     var img = new Image();
     img.onload = function () {
-      state.img = img;
-      setView(false);
+      acceptImg(img);
     };
     img.src = url;
   }
@@ -956,11 +1065,10 @@
 
   function useSample() {
     if (sampleImg.complete && sampleImg.naturalWidth) {
-      state.img = sampleImg;
-      setView(false);
+      acceptImg(sampleImg);
     } else {
-      sampleImg.addEventListener('load', function () { state.img = sampleImg; setView(false); }, { once: true });
-      sampleImg.addEventListener('error', function () { state.img = fallbackSample(); setView(false); }, { once: true });
+      sampleImg.addEventListener('load', function () { acceptImg(sampleImg); }, { once: true });
+      sampleImg.addEventListener('error', function () { acceptImg(fallbackSample()); }, { once: true });
     }
   }
   $('#sampleBtn').addEventListener('click', function () { useSample(); });
